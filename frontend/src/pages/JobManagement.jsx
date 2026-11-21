@@ -1,44 +1,63 @@
-import React, { useState } from "react";
+
+import React, { useEffect, useState } from "react";
+
+const JOBS_API = "http://localhost:5000/api/jobs";
+const COMPANIES_API = "http://localhost:5000/api/companies";
+
+const emptyForm = {
+  company: "",
+  role: "",
+  package: "",
+  location: "",
+  cgpa: "",
+  skills: "",
+};
 
 function JobManagement({ onBack }) {
-  const [jobs, setJobs] = useState([
-    {
-      company: "TCS",
-      role: "Graduate Engineer Trainee",
-      package: "₹7 LPA",
-      location: "Pune",
-      cgpa: "6.5",
-      skills: "Java, SQL, DSA",
-    },
-    {
-      company: "Infosys",
-      role: "System Engineer",
-      package: "₹6.5 LPA",
-      location: "Bengaluru",
-      cgpa: "6.0",
-      skills: "Java, Python, SQL",
-    },
-    {
-      company: "Accenture",
-      role: "Associate Software Engineer",
-      package: "₹5.5 LPA",
-      location: "Indore",
-      cgpa: "6.0",
-      skills: "Java, React, SQL",
-    },
-  ]);
-
+  const [jobs, setJobs] = useState([]);
+  const [companies, setCompanies] = useState([]);
   const [showForm, setShowForm] = useState(false);
-  const [editingIndex, setEditingIndex] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [formData, setFormData] = useState(emptyForm);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  const [formData, setFormData] = useState({
-    company: "",
-    role: "",
-    package: "",
-    location: "",
-    cgpa: "",
-    skills: "",
-  });
+  // Fetch companies and jobs from database
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const [jobsResponse, companiesResponse] = await Promise.all([
+        fetch(JOBS_API),
+        fetch(COMPANIES_API),
+      ]);
+
+      const jobsData = await jobsResponse.json();
+      const companiesData = await companiesResponse.json();
+
+      if (!jobsResponse.ok || !jobsData.success) {
+        throw new Error(jobsData.message || "Jobs load nahi hui.");
+      }
+
+      if (!companiesResponse.ok || !companiesData.success) {
+        throw new Error(
+          companiesData.message || "Companies load nahi hui."
+        );
+      }
+
+      setJobs(jobsData.jobs || []);
+      setCompanies(companiesData.companies || []);
+    } catch (err) {
+      setError(err.message || "Server connection error.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   // Handle input changes
   const handleChange = (e) => {
@@ -50,82 +69,102 @@ function JobManagement({ onBack }) {
 
   // Reset form
   const resetForm = () => {
-    setFormData({
-      company: "",
-      role: "",
-      package: "",
-      location: "",
-      cgpa: "",
-      skills: "",
-    });
-
-    setEditingIndex(null);
+    setFormData(emptyForm);
+    setEditingId(null);
     setShowForm(false);
   };
 
-  // Add Job
-  const handleAddJob = (e) => {
+  // Add or Update Job
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
 
-    setJobs([...jobs, formData]);
+    try {
+      const url = editingId
+        ? `${JOBS_API}/${editingId}`
+        : JOBS_API;
 
-    resetForm();
+      const method = editingId ? "PUT" : "POST";
+
+      const response = await fetch(url, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(formData),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Job save nahi hui.");
+      }
+
+      resetForm();
+      await fetchData();
+    } catch (err) {
+      setError(err.message || "Job save karte samay error aaya.");
+    }
   };
 
   // Start Edit
-  const handleEditJob = (index) => {
-    setFormData(jobs[index]);
-    setEditingIndex(index);
+  const handleEditJob = (job) => {
+    setFormData({
+      company: job.company_name,
+      role: job.job_role,
+      package: String(job.package_lpa),
+      location: job.job_location,
+      cgpa: String(job.minimum_cgpa),
+      skills: job.required_skills,
+    });
+
+    setEditingId(job.job_id);
     setShowForm(true);
-  };
-
-  // Update Job
-  const handleUpdateJob = (e) => {
-    e.preventDefault();
-
-    const updatedJobs = [...jobs];
-
-    updatedJobs[editingIndex] = formData;
-
-    setJobs(updatedJobs);
-
-    resetForm();
+    setError("");
   };
 
   // Delete Job
-  const handleDeleteJob = (index) => {
-    const updatedJobs = jobs.filter(
-      (_, jobIndex) => jobIndex !== index
+  const handleDeleteJob = async (jobId) => {
+    const confirmDelete = window.confirm(
+      "Kya aap is job ko delete karna chahte hain?"
     );
 
-    setJobs(updatedJobs);
+    if (!confirmDelete) return;
+
+    setError("");
+
+    try {
+      const response = await fetch(`${JOBS_API}/${jobId}`, {
+        method: "DELETE",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Job delete nahi hui.");
+      }
+
+      await fetchData();
+    } catch (err) {
+      setError(err.message || "Job delete karte samay error aaya.");
+    }
   };
 
   return (
     <div className="job-management-page">
 
-      {/* Header */}
       <div className="job-header">
-
         <div>
           <h1>Job Management</h1>
-          <p>
-            Create and manage campus placement job opportunities
-          </p>
+          <p>Create and manage campus placement job opportunities</p>
         </div>
 
-        <button
-          className="back-button"
-          onClick={onBack}
-        >
+        <button className="back-button" onClick={onBack}>
           ← Dashboard
         </button>
-
       </div>
 
-      {/* Action Bar */}
       <div className="job-action-bar">
-
         <div>
           <h2>Placement Jobs</h2>
           <p>
@@ -136,61 +175,53 @@ function JobManagement({ onBack }) {
         <button
           className="add-job-button"
           onClick={() => {
-            setEditingIndex(null);
-
-            setFormData({
-              company: "",
-              role: "",
-              package: "",
-              location: "",
-              cgpa: "",
-              skills: "",
-            });
-
+            setEditingId(null);
+            setFormData(emptyForm);
+            setError("");
             setShowForm(true);
           }}
         >
           + Add New Job
         </button>
-
       </div>
 
-      {/* Add / Edit Form */}
+      {error && (
+        <p style={{ color: "red", margin: "15px auto", maxWidth: "1100px" }}>
+          {error}
+        </p>
+      )}
+
       {showForm && (
         <div className="job-form-card">
+          <h2>{editingId ? "Edit Job" : "Add New Job"}</h2>
 
-          <h2>
-            {editingIndex !== null
-              ? "Edit Job"
-              : "Add New Job"}
-          </h2>
-
-          <form
-            onSubmit={
-              editingIndex !== null
-                ? handleUpdateJob
-                : handleAddJob
-            }
-          >
-
+          <form onSubmit={handleSubmit}>
             <div className="form-grid">
 
               <div className="form-group">
                 <label>Company Name</label>
 
-                <input
-                  type="text"
+                <select
                   name="company"
-                  placeholder="Example: TCS"
                   value={formData.company}
                   onChange={handleChange}
                   required
-                />
+                >
+                  <option value="">Select Company</option>
+
+                  {companies.map((company) => (
+                    <option
+                      key={company.company_id}
+                      value={company.company_name}
+                    >
+                      {company.company_name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="form-group">
                 <label>Job Role</label>
-
                 <input
                   type="text"
                   name="role"
@@ -202,12 +233,13 @@ function JobManagement({ onBack }) {
               </div>
 
               <div className="form-group">
-                <label>Package</label>
-
+                <label>Package (LPA)</label>
                 <input
-                  type="text"
+                  type="number"
                   name="package"
-                  placeholder="Example: ₹8 LPA"
+                  placeholder="Example: 8"
+                  step="0.1"
+                  min="0.1"
                   value={formData.package}
                   onChange={handleChange}
                   required
@@ -216,7 +248,6 @@ function JobManagement({ onBack }) {
 
               <div className="form-group">
                 <label>Location</label>
-
                 <input
                   type="text"
                   name="location"
@@ -229,7 +260,6 @@ function JobManagement({ onBack }) {
 
               <div className="form-group">
                 <label>Minimum CGPA</label>
-
                 <input
                   type="number"
                   name="cgpa"
@@ -245,7 +275,6 @@ function JobManagement({ onBack }) {
 
               <div className="form-group">
                 <label>Required Skills</label>
-
                 <input
                   type="text"
                   name="skills"
@@ -259,14 +288,12 @@ function JobManagement({ onBack }) {
             </div>
 
             <div className="form-buttons">
-
               <button
                 type="submit"
                 className="save-job-button"
+                disabled={companies.length === 0}
               >
-                {editingIndex !== null
-                  ? "Update Job"
-                  : "Add Job"}
+                {editingId ? "Update Job" : "Add Job"}
               </button>
 
               <button
@@ -276,99 +303,88 @@ function JobManagement({ onBack }) {
               >
                 Cancel
               </button>
-
             </div>
 
+            {companies.length === 0 && (
+              <p style={{ color: "red" }}>
+                Pehle Company Management mein company add karein.
+              </p>
+            )}
           </form>
-
         </div>
       )}
 
-      {/* Jobs List */}
       <div className="jobs-grid">
 
-        {jobs.map((job, index) => (
-
-          <div
-            className="job-card"
-            key={index}
-          >
-
-            <div className="job-card-top">
-
-              <div className="company-logo">
-                {job.company.charAt(0).toUpperCase()}
-              </div>
-
-              <div>
-                <h2>{job.company}</h2>
-                <p>{job.role}</p>
-              </div>
-
-            </div>
-
-            <div className="job-details">
-
-              <div className="detail-item">
-                <span>💰 Package</span>
-                <strong>{job.package}</strong>
-              </div>
-
-              <div className="detail-item">
-                <span>📍 Location</span>
-                <strong>{job.location}</strong>
-              </div>
-
-              <div className="detail-item">
-                <span>🎓 Minimum CGPA</span>
-                <strong>{job.cgpa}</strong>
-              </div>
-
-              <div className="detail-item">
-                <span>💻 Required Skills</span>
-                <strong>{job.skills}</strong>
-              </div>
-
-            </div>
-
-            {/* Buttons */}
-            <div className="job-buttons">
-
-              <button
-                className="edit-button"
-                onClick={() => handleEditJob(index)}
-              >
-                ✏️ Edit
-              </button>
-
-              <button
-                className="delete-button"
-                onClick={() => handleDeleteJob(index)}
-              >
-                🗑️ Delete
-              </button>
-
-            </div>
-
+        {loading ? (
+          <p>Loading jobs...</p>
+        ) : jobs.length === 0 ? (
+          <div className="empty-jobs">
+            <h2>No Jobs Available</h2>
+            <p>Click "Add New Job" to create a placement opportunity.</p>
           </div>
+        ) : (
+          jobs.map((job) => (
+            <div className="job-card" key={job.job_id}>
 
-        ))}
+              <div className="job-card-top">
+                <div className="company-logo">
+                  {job.company_name?.charAt(0).toUpperCase()}
+                </div>
+
+                <div>
+                  <h2>{job.company_name}</h2>
+                  <p>{job.job_role}</p>
+                </div>
+              </div>
+
+              <div className="job-details">
+
+                <div className="detail-item">
+                  <span>💰 Package</span>
+                  <strong>₹{job.package_lpa} LPA</strong>
+                </div>
+
+                <div className="detail-item">
+                  <span>📍 Location</span>
+                  <strong>{job.job_location}</strong>
+                </div>
+
+                <div className="detail-item">
+                  <span>🎓 Minimum CGPA</span>
+                  <strong>{job.minimum_cgpa}</strong>
+                </div>
+
+                <div className="detail-item">
+                  <span>💻 Required Skills</span>
+                  <strong>{job.required_skills}</strong>
+                </div>
+
+              </div>
+
+              <div className="job-buttons">
+                <button
+                  className="edit-button"
+                  onClick={() => handleEditJob(job)}
+                >
+                  ✏️ Edit
+                </button>
+
+                <button
+                  className="delete-button"
+                  onClick={() => handleDeleteJob(job.job_id)}
+                >
+                  🗑️ Delete
+                </button>
+              </div>
+
+            </div>
+          ))
+        )}
 
       </div>
 
-      {/* Empty State */}
-      {jobs.length === 0 && (
-        <div className="empty-jobs">
-          <h2>No Jobs Available</h2>
-          <p>
-            Click "Add New Job" to create a placement opportunity.
-          </p>
-        </div>
-      )}
-
-      {/* Page CSS */}
       <style>{`
-
         * {
           box-sizing: border-box;
         }
@@ -408,10 +424,6 @@ function JobManagement({ onBack }) {
           font-size: 14px;
         }
 
-        .back-button:hover {
-          background: #1f2937;
-        }
-
         .job-action-bar {
           max-width: 1100px;
           margin: 0 auto 25px;
@@ -443,10 +455,6 @@ function JobManagement({ onBack }) {
           cursor: pointer;
           font-size: 14px;
           font-weight: 600;
-        }
-
-        .add-job-button:hover {
-          background: #1d4ed8;
         }
 
         .job-form-card {
@@ -482,15 +490,18 @@ function JobManagement({ onBack }) {
           font-size: 14px;
         }
 
-        .form-group input {
+        .form-group input,
+        .form-group select {
           padding: 12px;
           border: 1px solid #d1d5db;
           border-radius: 8px;
           font-size: 14px;
           outline: none;
+          background: white;
         }
 
-        .form-group input:focus {
+        .form-group input:focus,
+        .form-group select:focus {
           border-color: #2563eb;
           box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
         }
@@ -501,31 +512,23 @@ function JobManagement({ onBack }) {
           margin-top: 25px;
         }
 
-        .save-job-button {
+        .save-job-button,
+        .cancel-job-button {
           border: none;
-          background: #16a34a;
-          color: white;
           padding: 11px 20px;
           border-radius: 8px;
           cursor: pointer;
           font-weight: 600;
         }
 
-        .save-job-button:hover {
-          background: #15803d;
+        .save-job-button {
+          background: #16a34a;
+          color: white;
         }
 
         .cancel-job-button {
-          border: none;
           background: #e5e7eb;
           color: #374151;
-          padding: 11px 20px;
-          border-radius: 8px;
-          cursor: pointer;
-        }
-
-        .cancel-job-button:hover {
-          background: #d1d5db;
         }
 
         .jobs-grid {
@@ -622,17 +625,9 @@ function JobManagement({ onBack }) {
           color: #2563eb;
         }
 
-        .edit-button:hover {
-          background: #dbe7ff;
-        }
-
         .delete-button {
           background: #feecec;
           color: #dc2626;
-        }
-
-        .delete-button:hover {
-          background: #fde0e0;
         }
 
         .empty-jobs {
@@ -645,16 +640,11 @@ function JobManagement({ onBack }) {
           box-shadow: 0 5px 20px rgba(0, 0, 0, 0.06);
         }
 
-        .empty-jobs h2 {
-          margin-bottom: 10px;
-        }
-
         .empty-jobs p {
           color: #6b7280;
         }
 
         @media (max-width: 750px) {
-
           .job-management-page {
             padding: 20px;
           }
@@ -677,9 +667,7 @@ function JobManagement({ onBack }) {
           .jobs-grid {
             grid-template-columns: 1fr;
           }
-
         }
-
       `}</style>
 
     </div>
