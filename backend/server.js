@@ -5,12 +5,54 @@ require("dotenv").config();
 
 const db = require("./db");
 const bcrypt = require("bcrypt");
+const jwt = require("jsonwebtoken");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json());
+
+// ================= JWT AUTHENTICATION =================
+
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers["authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: "Login required. Token not found."
+    });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+    if (err) {
+      return res.status(403).json({
+        success: false,
+        message: "Invalid or expired token."
+      });
+    }
+
+    req.user = user;
+    next();
+  });
+}
+
+function authorizeRole(role) {
+  return (req, res, next) => {
+    if (req.user.role !== role) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied."
+      });
+    }
+
+    next();
+  };
+}
+
+// ======================================================
 
 // =====================================
 // 1. HOME ROUTE
@@ -557,10 +599,19 @@ if (
     message: "Invalid Admin email or password.",
   });
 }
+const token = jwt.sign(
+  {
+    id: admins[0].admin_id,
+    role: "admin",
+  },
+  process.env.JWT_SECRET,
+  { expiresIn: "1d" }
+);
 
 return res.json({
   success: true,
   message: "Admin login successful.",
+  token,
   admin: {
     admin_id: admins[0].admin_id,
     name: admins[0].name,
